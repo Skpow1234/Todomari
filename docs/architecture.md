@@ -8,12 +8,22 @@ todomari/
   src/
     todomari_spring.c
     todomari_ease.c
-    todomari_chakai_glue.c   /* optional */
-  tests/spring_settle.c
+    todomari_chakai_glue.c   /* optional: target todomari_chakai, TODOMARI_WITH_CHAKAI=ON */
+  tests/
+    spring_settle.c
+    fakes/                   /* optional chakai_fake, only for the glue tests */
   examples/settling_progress.c
+  cmake/Dependencies.cmake   /* only fetches Chakai when TODOMARI_WITH_CHAKAI=ON */
+  docs/
   CMakeLists.txt
+  CHANGELOG.md
+  Containerfile
+  .gitignore
   README.md
 ```
+
+The core (`todomari_spring.c`, `todomari_ease.c`) has no Chakai types; only
+`todomari_chakai_glue.c` uses Chakai. See [relations.md#requires](relations.md#requires).
 
 ---
 

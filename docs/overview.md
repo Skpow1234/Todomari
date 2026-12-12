@@ -15,20 +15,23 @@ A **pure motion math** library that:
 
 1. Steps spring / ease / lerp state by `dt`
 2. Reports current value + “settled?” flag
-3. Integrates with **Chakai** via tick messages
+3. Integrates with **Chakai** via tick messages (optional glue target; the core has no Chakai types)
 4. Never paints and never opens a terminal
 5. Stays optional — apps and widgets work without it
 
 Typical uses: spinner ease, progress bar settle, panel slide, focus pulse.
 
-### In scope (after Chakai tick works)
+Todomari is an independent repo, consumable by tag. Its core requires nothing;
+the optional Chakai glue is described in [relations.md#requires](relations.md#requires).
+
+### In scope
 
 | Area | Details |
 |------|---------|
 | Spring | Stiffness / damping / velocity toward target |
 | Lerp / ease | Simple curves for non-spring cases |
 | Step API | `todomari_step(state, dt) -> value, settled` |
-| Tick glue | Helpers to request Chakai ticks until settled |
+| Tick glue | Optional helpers to request Chakai ticks until settled (needs Chakai, see [relations.md#requires](relations.md#requires)) |
 | Disable | No-op / jump-to-end mode for low-FPS / SSH |
 
 ### Out of scope (early)
