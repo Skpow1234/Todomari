@@ -11,7 +11,7 @@ extern "C" {
 /* Keep in sync with project(Todomari VERSION ...) in CMakeLists.txt
    (checked by the `version` unit test). */
 #define TODOMARI_VERSION_MAJOR 0
-#define TODOMARI_VERSION_MINOR 1
+#define TODOMARI_VERSION_MINOR 2
 #define TODOMARI_VERSION_PATCH 0
 
 /* Return codes (functions that can reject their input). */

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(Todomari VERSION 0.1.0 LANGUAGES C)
+project(Todomari VERSION 0.2.0 LANGUAGES C)
 
 include(GNUInstallDirs)
 include(CheckCSourceCompiles)
@@ -15,6 +15,7 @@ endif()
 option(TODOMARI_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(TODOMARI_BUILD_TESTS "Build the Todomari unit tests" ${TODOMARI_IS_TOP_LEVEL})
 option(TODOMARI_BUILD_EXAMPLES "Build the Todomari examples" ${TODOMARI_IS_TOP_LEVEL})
+option(TODOMARI_WITH_CHAKAI "Build the optional Chakai glue target todomari_chakai (fetches Chakai)" OFF)
 
 # C17 where CMake knows it (3.21+); CMake 3.20 only knows up to C11.
 if(CMAKE_VERSION VERSION_LESS 3.21)
@@ -87,6 +88,25 @@ todomari_set_standard(todomari)
 todomari_set_warnings(todomari)
 
 # ---------------------------------------------------------------------------
+# Optional Chakai glue (TODOMARI_WITH_CHAKAI=ON). Chakai (and through it Kuchi and
+# Irodori) is fetched ONLY here; with the option OFF nothing is fetched and the
+# core above is all that is built.
+# ---------------------------------------------------------------------------
+if(TODOMARI_WITH_CHAKAI)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Dependencies.cmake) # provides Chakai::chakai
+
+  add_library(todomari_chakai STATIC
+    src/todomari_chakai_glue.c)
+  add_library(Todomari::chakai ALIAS todomari_chakai)
+  target_link_libraries(todomari_chakai PUBLIC todomari Chakai::chakai)
+  todomari_set_standard(todomari_chakai)
+  todomari_set_warnings(todomari_chakai)
+  if(NOT MSVC)
+    target_compile_options(todomari_chakai PRIVATE -ffp-contract=off)
+  endif()
+endif()
+
+# ---------------------------------------------------------------------------
 # Tests (all labelled `unit`; no terminal, no network)
 # ---------------------------------------------------------------------------
 if(TODOMARI_BUILD_TESTS)
@@ -96,9 +116,15 @@ if(TODOMARI_BUILD_TESTS)
   # declared in the C file as `TEST(name)`; the lines are scanned here so every
   # case becomes its own CTest entry `<file>.<name>`. A case missing from the
   # table at the bottom of the file triggers an unused-function warning.
+  # Optional arguments: SOURCES <extra sources>, LIBS <extra link libraries>,
+  # INCLUDES <extra include dirs> (used by the glue tests and their fake).
   function(todomari_add_test_file test_name)
-    add_executable(${test_name} tests/${test_name}.c)
-    target_link_libraries(${test_name} PRIVATE todomari)
+    cmake_parse_arguments(ARG "" "" "SOURCES;LIBS;INCLUDES" ${ARGN})
+    add_executable(${test_name} tests/${test_name}.c ${ARG_SOURCES})
+    target_link_libraries(${test_name} PRIVATE todomari ${ARG_LIBS})
+    if(ARG_INCLUDES)
+      target_include_directories(${test_name} PRIVATE ${ARG_INCLUDES})
+    endif()
     todomari_set_standard(${test_name})
     todomari_set_warnings(${test_name})
     if(NOT MSVC)
@@ -110,7 +136,7 @@ if(TODOMARI_BUILD_TESTS)
     foreach(line IN LISTS case_lines)
       string(REGEX REPLACE "^TEST\\(([A-Za-z0-9_]+)\\).*" "\\1" case_name "${line}")
       add_test(NAME ${test_name}.${case_name} COMMAND ${test_name} ${case_name})
-      set_tests_properties(${test_name}.${case_name} PROPERTIES LABELS unit)
+      set_tests_properties(${test_name}.${case_name} PROPERTIES LABELS unit TIMEOUT 60)
     endforeach()
   endfunction()
 
@@ -125,10 +151,28 @@ if(TODOMARI_BUILD_TESTS)
     TODOMARI_EXPECTED_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
     TODOMARI_EXPECTED_VERSION_MINOR=${PROJECT_VERSION_MINOR}
     TODOMARI_EXPECTED_VERSION_PATCH=${PROJECT_VERSION_PATCH})
+
+  # Glue unit tests: the glue + the scripted chakai_fake (tests/fakes/). The Chakai
+  # headers come from the fetched tag; the fake only replaces runtime behavior.
+  if(TODOMARI_WITH_CHAKAI)
+    foreach(test_name
+        glue_tick_settle glue_dt_clamp glue_throttle glue_multi glue_no_leak
+        glue_invalid)
+      todomari_add_test_file(${test_name}
+        SOURCES tests/fakes/chakai_fake.c
+        LIBS todomari_chakai
+        INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes)
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/glue_util.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes/chakai_fake.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/fakes/chakai_fake.c)
+    endforeach()
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------
-# Examples (tiny stdout demo; no TUI, no upstream)
+# Examples (stdout demo, no upstream; with TODOMARI_WITH_CHAKAI=ON also the
+# Chakai progress-bar demo)
 # ---------------------------------------------------------------------------
 if(TODOMARI_BUILD_EXAMPLES)
   add_executable(settling_progress examples/settling_progress.c)
@@ -143,6 +187,35 @@ if(TODOMARI_BUILD_EXAMPLES)
       LABELS unit
       PASS_REGULAR_EXPRESSION "settled at 1\\.000000")
   endif()
+
+  if(TODOMARI_WITH_CHAKAI)
+    add_executable(progress_bar examples/progress_bar.c)
+    target_link_libraries(progress_bar PRIVATE todomari_chakai)
+    todomari_set_standard(progress_bar)
+    todomari_set_warnings(progress_bar)
+
+    # Integration test (label `integration`): the real demo in a pseudo-terminal.
+    # POSIX pty, so Linux only (the Windows console backend has no automated tty test).
+    if(TODOMARI_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+      add_executable(progress_pty tests/progress_pty.c)
+      todomari_set_standard(progress_pty)
+      todomari_set_warnings(progress_pty)
+      find_library(TODOMARI_UTIL_LIBRARY util) # openpty(): separate libutil on glibc < 2.34
+      if(TODOMARI_UTIL_LIBRARY)
+        target_link_libraries(progress_pty PRIVATE ${TODOMARI_UTIL_LIBRARY})
+      endif()
+      add_dependencies(progress_pty progress_bar)
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/progress_pty.c)
+      foreach(scenario
+          settle_then_idle retarget_twice exit_on_settle quit_during_animation
+          fps_cap bad_args not_a_tty)
+        add_test(NAME progress_pty.${scenario}
+                 COMMAND progress_pty $<TARGET_FILE:progress_bar> ${scenario})
+        set_tests_properties(progress_pty.${scenario} PROPERTIES LABELS integration TIMEOUT 60)
+      endforeach()
+    endif()
+  endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -152,7 +225,11 @@ install(TARGETS todomari
   EXPORT TodomariTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+  PATTERN "chakai.h" EXCLUDE)
 install(EXPORT TodomariTargets
   NAMESPACE Todomari::
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Todomari)
+# The glue library is NOT installed or exported: it links Chakai::chakai, which a
+# consumer gets by building Todomari with FetchContent (see docs/development.md).
+# include/todomari/chakai.h is not installed either (it is part of the glue).

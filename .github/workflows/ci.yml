@@ -16,6 +16,20 @@ jobs:
       - name: Test
         run: ctest --test-dir build-linux -L unit --output-on-failure
 
+  linux-gcc-chakai:
+    # Optional glue (fetches Chakai at the pinned tag): unit tests with chakai_fake + the pty integration test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build-linux-chakai -DCMAKE_C_COMPILER=gcc -DTODOMARI_WARNINGS_AS_ERRORS=ON -DTODOMARI_WITH_CHAKAI=ON
+      - name: Build
+        run: cmake --build build-linux-chakai
+      - name: Test (unit)
+        run: ctest --test-dir build-linux-chakai -L unit --output-on-failure
+      - name: Test (integration, pty)
+        run: ctest --test-dir build-linux-chakai -L integration --output-on-failure
+
   windows-msvc:
     runs-on: windows-latest
     steps:

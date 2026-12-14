@@ -5,6 +5,15 @@ Motion and spring/settle helpers for the Chakai Stack. C17 static library.
 
 **Requires:** nothing (core); Chakai >= v0.2.0 only for the optional `todomari_chakai` glue target (`TODOMARI_WITH_CHAKAI`, default OFF).
 
+## Status
+
+v0.2.0 (M1): the spring step (core, no dependencies) and the optional Chakai glue
+(`todomari/chakai.h`, target `todomari_chakai`): it turns Chakai tick messages into spring steps and
+requests the next tick only while the spring is still moving, so settled animations stop ticking.
+Enable it with `-DTODOMARI_WITH_CHAKAI=ON` (Chakai `v0.2.0` is fetched only then); the demo is
+`examples/progress_bar.c`. Experimental API. Verified on Linux (gcc 15 in Podman) only; see
+[docs/milestones.md](docs/milestones.md) for what was and was not verified.
+
 ## Documentation
 
 All project documentation lives in [`docs/`](docs/).

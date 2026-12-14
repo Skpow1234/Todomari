@@ -16,6 +16,9 @@ podman run --rm -v "${PWD}:/work/Todomari" -w /work/Todomari todomari-dev bash -
 ```
 
 - All tests must pass and the build must have **zero warnings**. If either fails, do not push.
+- If you changed the Chakai glue (`include/todomari/chakai.h`, `src/todomari_chakai_glue.c`, its
+  tests or the demo), also build and test with `-DTODOMARI_WITH_CHAKAI=ON`, and check that the core
+  still builds with the option OFF (nothing fetched).
 - If you test against local checkouts of upstream repos, add the
   `-DFETCHCONTENT_SOURCE_DIR_<DEP>=...` flags from [docs/development.md](docs/development.md).
 - If you changed platform-specific code (a Windows or POSIX backend, or CMake logic),

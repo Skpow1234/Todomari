@@ -51,24 +51,24 @@ requires **nothing**, so nothing is fetched by default.
 
 The only upstream is Chakai, and only for the optional glue target. When
 `TODOMARI_WITH_CHAKAI=ON` (default OFF) it is fetched by git tag with
-CMake FetchContent, declared in `cmake/Dependencies.cmake` (planned file):
+CMake FetchContent, declared in `cmake/Dependencies.cmake`:
 
 ```cmake
 # cmake/Dependencies.cmake
 include(FetchContent)
-set(CHAKAI_TAG "main" CACHE STRING "Chakai git tag to fetch (use a vX.Y.Z tag once released)")
+set(CHAKAI_TAG "v0.2.0" CACHE STRING "Chakai git tag to fetch (use a vX.Y.Z tag once released)")
 FetchContent_Declare(chakai
   GIT_REPOSITORY https://github.com/Skpow1234/Chakai.git
   GIT_TAG        ${CHAKAI_TAG})
 FetchContent_MakeAvailable(chakai)   # provides Chakai::chakai
 ```
 
-This block is only evaluated when `TODOMARI_WITH_CHAKAI=ON`.
+This file is only included when `TODOMARI_WITH_CHAKAI=ON`; with the option OFF nothing is fetched
+(checked with `--network none`, see [Verification](#verification-m1)).
 
-- One CACHE variable per dependency: `CHAKAI_TAG`.
-- Bootstrap rule: until the first tag of Chakai that contains M1 (`v0.2.0`)
-  exists, the default pin is `main`. This is temporary; switch to the tag as
-  soon as it exists.
+- One CACHE variable per dependency: `CHAKAI_TAG`, pinned to the exact tag `v0.2.0`.
+- Chakai brings Kuchi and Irodori itself (its own `cmake/Dependencies.cmake`); they are not
+  declared here and not direct requirements of Todomari.
 - Optional deps use the option `TODOMARI_WITH_<DEP>` (default OFF), e.g.
   `-DTODOMARI_WITH_CHAKAI=ON` adds the `todomari_chakai` target. The core never
   needs it.
@@ -130,11 +130,12 @@ CTest labels:
 | Label | Tests | Needs |
 |-------|-------|-------|
 | `unit` | Deterministic fixed-dt step tests; settle behavior; soak (no tick leak after settled); glue tests with `chakai_fake` (only when `TODOMARI_WITH_CHAKAI=ON`) | no terminal, no network |
-| `integration` | `settling_progress` example inside a real Chakai app | `TODOMARI_WITH_CHAKAI=ON` and a tty |
+| `integration` | `examples/progress_bar` (the Chakai demo) inside a pseudo-terminal created by the test: it settles, then stops redrawing and using CPU, retargets, exits | `TODOMARI_WITH_CHAKAI=ON`, Linux (POSIX pty); no real terminal needed, so it also runs in Podman |
 
-Unit tests that exist today (M0). Each file is one executable with several named
-cases; CMake registers **one CTest entry per case** (`<file>.<case>`, 77 entries
-including the example check). Run a single case by name, e.g.
+Unit tests that exist today. Each file is one executable with several named
+cases; CMake registers **one CTest entry per case** (`<file>.<case>`): 77 entries for the core
+(including the example check) and 48 more glue entries with `TODOMARI_WITH_CHAKAI=ON` (125 `unit` in
+total), plus 7 `integration` entries. Run a single case by name, e.g.
 `ctest -R spring_settle.snaps_exactly` or `build-linux/spring_settle snaps_exactly_to_target`.
 The tests use a tiny self-written helper (`tests/test_util.h`), no framework.
 
@@ -151,6 +152,22 @@ The tests use a tiny self-written helper (`tests/test_util.h`), no framework.
 | `tests/version.c` | `TODOMARI_VERSION_*` match `project(VERSION)` | 5 |
 | `example.settling_progress` | the demo converges and prints `settled at 1.000000` | 1 |
 
+Glue unit tests (M1; only with `TODOMARI_WITH_CHAKAI=ON`, driven by `tests/fakes/chakai_fake.*`):
+
+| File | Feature | Cases |
+|------|---------|-------|
+| `tests/glue_tick_settle.c` | tick-until-settled: start, chain until settled, retarget, restart | 8 |
+| `tests/glue_dt_clamp.c` | dt clamp: long gaps, boundary, custom max, clock going backwards, extreme timestamps | 8 |
+| `tests/glue_throttle.c` | min interval / FPS cap: early ticks, flood, cap holds end to end, no pile-up | 8 |
+| `tests/glue_multi.c` | several springs: routing by id, independent settling, batch limit 8, tick table limit 32 | 8 |
+| `tests/glue_no_leak.c` | no tick after settle: stale ticks, cancel, 500-cycle soak, idle time | 8 |
+| `tests/glue_invalid.c` | NULL / NaN / bad config / foreign messages | 8 |
+
+Integration tests (label `integration`, `tests/progress_pty.c`): `settle_then_idle`, `retarget_twice`,
+`exit_on_settle`, `quit_during_animation`, `fps_cap`, `bad_args`, `not_a_tty`. After "status: settled" the
+test requires zero output bytes and at most 2 CPU clock ticks (of 100 per second) of the child during an
+800 ms window: that is the observable proof that no tick is requested after the settle.
+
 The determinism test prints a trajectory hash; two runs of the same binary print
 the same value (it is not compared with a constant, because bit-equality across
 platforms is not promised, see [contract.md](contract.md#decisions-made-in-m0)).
@@ -165,10 +182,64 @@ Fakes (headers always come from upstream; fakes replace behavior only):
 | Fake | Replaces upstream behavior | Minimal subset it must provide | Planned path |
 |------|----------------------------|--------------------------------|--------------|
 | none for the core | - | The core is pure and deterministic; fixed-dt tests need no fake | - |
-| `chakai_fake` (optional; active only when `TODOMARI_WITH_CHAKAI=ON`) | Chakai runtime/tick delivery | Scripted tick msgs in, captured cmds out (verify "still moving" tick cmd is returned until settled, none after) | `tests/fakes/chakai_fake.c` |
+| `chakai_fake` (optional; active only when `TODOMARI_WITH_CHAKAI=ON`) | Chakai runtime/tick delivery | Executes returned commands (tick arm / replace / cancel, batch, quit; limits 32 pending / 8 per batch), delivers due ticks in deadline order on a virtual clock (nothing sleeps), counts armed / delivered ticks | `tests/fakes/chakai_fake.c` / `.h` |
 
-Cannot run in a container: the `integration` tests (they need a real tty and a
-real Chakai app).
+The fake never redefines a Chakai type: `ChakaiMsg`, `ChakaiCmd`, `CHAKAI_MAX_TICKS` and the
+`chakai_cmd_*` constructors are the real ones from the fetched Chakai. It does not model key or resize
+delivery, the "never two ticks in a row" rule, or the terminal.
+
+The `integration` tests need a pseudo-terminal, which Podman provides, so they run in the container
+(`ctest -L integration`); they are Linux-only and are not run on Windows.
+
+## FPS cap and throttle
+
+Chakai ticks are one-shot timers, so the animation rate is set by the delay the glue asks for:
+
+- Default 16 ms between ticks (about 60 FPS). `TodomariChakaiConfig.min_interval_ms` changes it;
+  `todomari_chakai_interval_for_fps(30)` gives 34 ms.
+- The rate is an **upper bound**: the next deadline is armed after `update` returns, so a slow update/view/terminal
+  lowers it. The spring is always stepped by the measured time (clamped to `max_dt_ms`, default 100 ms), so the
+  motion stays correct at any rate.
+- A tick that arrives sooner than the interval after the last step is not stepped and is re-requested for the
+  remaining time (one step per interval at most, one pending tick per animation).
+- Every tick message makes Chakai redraw, so the FPS cap is also the redraw cap. Suggested values: 60 FPS
+  locally, 15-30 FPS over SSH or on slow terminals, and no animation at all for reduced motion
+  (`todomari_finish`, planned for M2).
+- Settled animations request nothing: no ticks, no redraws, no CPU until the next key (see the
+  `integration` tests).
+- Chakai allows at most 32 pending ticks per run and 8 commands per batch; each moving spring uses one tick id
+  (see [contract.md](contract.md#decisions-made-in-m1)).
+
+## Demo
+
+`examples/progress_bar.c` (built with `TODOMARI_WITH_CHAKAI=ON`; needs an interactive terminal):
+
+```powershell
+podman run --rm -it -v "${PWD}:/work/Todomari" -w /work/Todomari todomari-dev bash -c "cmake -S . -B /tmp/b -G Ninja -DTODOMARI_WITH_CHAKAI=ON && cmake --build /tmp/b && /tmp/b/progress_bar"
+```
+
+Enter / Space animates three spring-driven bars to 100% and back to 0%; `q`, Esc or Ctrl+C quit;
+`--fps N` caps the frame rate; `--exit-on-settle` quits when every bar has settled. It draws its own
+bars (plain ASCII) because Ishidatami has no progress widget; see
+[contract.md](contract.md#decisions-made-in-m1).
+
+## Verification (M1)
+
+Release check, from the repo root in PowerShell (Debug with `-Werror`, glue ON, unit + integration):
+
+```powershell
+podman build -t todomari-dev -f Containerfile .
+podman run --rm -v "${PWD}:/work/Todomari" -w /work/Todomari todomari-dev bash -c "cmake -S . -B /tmp/b -G Ninja -DTODOMARI_WARNINGS_AS_ERRORS=ON -DTODOMARI_WITH_CHAKAI=ON && cmake --build /tmp/b && ctest --test-dir /tmp/b --output-on-failure"
+# the option OFF: nothing is fetched, the core and its 77 unit tests build and pass offline
+podman run --rm --network none -v "${PWD}:/work/Todomari" -w /work/Todomari todomari-dev bash -c "cmake -S . -B /tmp/off -G Ninja -DTODOMARI_WARNINGS_AS_ERRORS=ON && cmake --build /tmp/off && ctest --test-dir /tmp/off --output-on-failure"
+# sanitizers (add -DCMAKE_BUILD_TYPE=Release for the Release run)
+#   -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+# repeat the integration tests
+#   ctest --test-dir /tmp/b -L integration --repeat until-fail:20
+```
+
+Build in `/tmp` inside the container, as above, so the host folder does not collect build output
+and a Windows bind mount is not slowed down.
 
 ---
 
