@@ -5,6 +5,8 @@ policy in [docs/contract.md](docs/contract.md).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
 - Initial documentation baseline
 - M0 (spring step): `todomari_spring_step`, `todomari_spring_set_target`,
   `todomari_spring_is_valid`, `TodomariSpring` / `TodomariStep`, settle epsilons
