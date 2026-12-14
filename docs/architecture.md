@@ -4,22 +4,32 @@
 
 ```text
 todomari/
-  include/todomari/todomari.h
+  include/todomari/todomari.h           [M0, exists]
   src/
-    todomari_spring.c
-    todomari_ease.c
-    todomari_chakai_glue.c   /* optional: target todomari_chakai, TODOMARI_WITH_CHAKAI=ON */
+    todomari_spring.c                   [M0, exists]
+    todomari_ease.c                     [planned: M2]
+    todomari_chakai_glue.c              [planned: M1] optional: target todomari_chakai, TODOMARI_WITH_CHAKAI=ON
   tests/
-    spring_settle.c
-    fakes/                   /* optional chakai_fake, only for the glue tests */
-  examples/settling_progress.c
-  cmake/Dependencies.cmake   /* only fetches Chakai when TODOMARI_WITH_CHAKAI=ON */
-  docs/
-  CMakeLists.txt
-  CHANGELOG.md
-  Containerfile
-  .gitignore
-  README.md
+    test_util.h                         [M0, exists] tiny assert helper (no framework)
+    spring_step.c                       [M0, exists] one executable per feature, several named cases each
+    spring_settle.c                     [M0, exists]
+    spring_damping.c                    [M0, exists]
+    spring_dt.c                         [M0, exists]
+    spring_invalid.c                    [M0, exists]
+    spring_retarget.c                   [M0, exists]
+    spring_determinism.c                [M0, exists]
+    spring_soak.c                       [M0, exists]
+    version.c                           [M0, exists]
+    fakes/                              [planned: M1] optional chakai_fake, only for the glue tests
+  examples/settling_progress.c          [M0, exists] stdout demo, no dependencies
+  cmake/Dependencies.cmake              [planned: M1] only fetches Chakai when TODOMARI_WITH_CHAKAI=ON
+  .github/workflows/ci.yml              [M0, exists]
+  docs/                                 [exists]
+  CMakeLists.txt                        [M0, exists]
+  CHANGELOG.md                          [exists]
+  Containerfile                         [exists]
+  .gitignore                            [exists]
+  README.md                             [exists]
 ```
 
 The core (`todomari_spring.c`, `todomari_ease.c`) has no Chakai types; only
@@ -50,6 +60,11 @@ void todomari_spring_set_target(TodomariSpring *s, float target);
 ```
 
 All state lives in the caller’s model (Ishidatami progress, app struct, …).
+
+Implemented in M0 as sketched, with two small additions: `todomari_spring_set_target`
+returns `int` (rejects NaN/inf) and `todomari_spring_is_valid` exists. See
+[contract.md](contract.md#decisions-made-in-m0) for the decisions (closed-form
+step, settle epsilons and snap, retargeting, invalid-input policy).
 
 ---
 

@@ -15,9 +15,9 @@ See [relations.md#requires](relations.md#requires) for the authoritative depende
 **Goal:** A spring that steps by a fixed dt until it settles, testable without a terminal.
 
 **Deliverables:**
-- [ ] Spring struct + step until settled
-- [ ] Unit tests with fixed dt
-- [ ] Example prints values (no TUI required)
+- [x] Spring struct + step until settled
+- [x] Unit tests with fixed dt
+- [x] Example prints values (no TUI required)
 
 **Verify:** `ctest -L unit` passes; the example prints a value sequence that converges to the target.
 **Requires:** none.

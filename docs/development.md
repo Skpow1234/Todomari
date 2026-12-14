@@ -132,6 +132,34 @@ CTest labels:
 | `unit` | Deterministic fixed-dt step tests; settle behavior; soak (no tick leak after settled); glue tests with `chakai_fake` (only when `TODOMARI_WITH_CHAKAI=ON`) | no terminal, no network |
 | `integration` | `settling_progress` example inside a real Chakai app | `TODOMARI_WITH_CHAKAI=ON` and a tty |
 
+Unit tests that exist today (M0). Each file is one executable with several named
+cases; CMake registers **one CTest entry per case** (`<file>.<case>`, 77 entries
+including the example check). Run a single case by name, e.g.
+`ctest -R spring_settle.snaps_exactly` or `build-linux/spring_settle snaps_exactly_to_target`.
+The tests use a tiny self-written helper (`tests/test_util.h`), no framework.
+
+| File | Feature | Cases |
+|------|---------|-------|
+| `tests/spring_step.c` | step moves toward the target | 8 |
+| `tests/spring_settle.c` | settled flag, epsilons, exact snap, stays settled | 10 |
+| `tests/spring_damping.c` | critical / under / over-damped behavior, closed form vs RK4 reference | 10 |
+| `tests/spring_dt.c` | zero / tiny / large / huge / denormal dt, step-size independence | 10 |
+| `tests/spring_invalid.c` | NULL, NaN, inf, negative dt, bad state/parameters, overflow | 10 |
+| `tests/spring_retarget.c` | `todomari_spring_set_target`, mid-motion retarget | 8 |
+| `tests/spring_determinism.c` | same fixed-dt sequence gives bit-identical results | 7 |
+| `tests/spring_soak.c` | millions of steps never diverge, no growth, stays settled | 8 |
+| `tests/version.c` | `TODOMARI_VERSION_*` match `project(VERSION)` | 5 |
+| `example.settling_progress` | the demo converges and prints `settled at 1.000000` | 1 |
+
+The determinism test prints a trajectory hash; two runs of the same binary print
+the same value (it is not compared with a constant, because bit-equality across
+platforms is not promised, see [contract.md](contract.md#decisions-made-in-m0)).
+
+CMake options: `TODOMARI_WARNINGS_AS_ERRORS` (default OFF; CI turns it ON for
+gcc), `TODOMARI_BUILD_TESTS` and `TODOMARI_BUILD_EXAMPLES` (default ON only when
+Todomari is the top-level project). The example is `settling_progress`
+(`build-linux/settling_progress`).
+
 Fakes (headers always come from upstream; fakes replace behavior only):
 
 | Fake | Replaces upstream behavior | Minimal subset it must provide | Planned path |

@@ -1,14 +1,16 @@
 # Todomari - Contract
 
-Public surface and versioning policy. Everything here is planned (no code yet);
-the API is derived from the "Suggested layout" and "API sketch" in
-[architecture.md](architecture.md).
+Public surface and versioning policy. The spring part (M0) is implemented; ease
+curves, `todomari_finish` and the Chakai glue are still planned. The API is
+derived from the "Suggested layout" and "API sketch" in
+[architecture.md](architecture.md); deviations are listed under
+[Decisions (made in M0)](#decisions-made-in-m0).
 
 ## Public headers
 
 | Header | Purpose | Stability |
 |--------|---------|-----------|
-| `include/todomari/todomari.h` | Main public header: `TodomariSpring`, `TodomariStep`, `todomari_spring_step`, `todomari_spring_set_target`, ease curves, version macros | experimental |
+| `include/todomari/todomari.h` | Main public header: `TodomariSpring`, `TodomariStep`, `todomari_spring_step`, `todomari_spring_set_target`, `todomari_spring_is_valid`, settle epsilons, return codes, version macros (ease curves are planned for M2) | experimental |
 | Chakai glue declarations (header location not decided, see [Open items](#open-items)) | Optional: map `settled == 0` to a Chakai tick cmd; only built when `TODOMARI_WITH_CHAKAI=ON` | experimental |
 
 The core header contains no Chakai types.
@@ -36,7 +38,7 @@ The core header contains no Chakai types.
 
 | API group | Status | Notes |
 |-----------|--------|-------|
-| Spring state + step (`TodomariSpring`, `TodomariStep`, `todomari_spring_step`, `todomari_spring_set_target`) | experimental | Core of the library; shape expected to stay close to the sketch |
+| Spring state + step (`TodomariSpring`, `TodomariStep`, `todomari_spring_step`, `todomari_spring_set_target`, `todomari_spring_is_valid`) | experimental | Implemented in M0; shape stays close to the sketch (see Decisions) |
 | Ease curves (`todomari_ease.c`) | experimental | Basic ease-in-out planned for M2 |
 | Jump-to-end / reduced motion (`todomari_finish(state)`) | experimental | Planned for M2 |
 | Chakai glue (`todomari_chakai`) | experimental | Optional target, OFF by default |
@@ -52,8 +54,8 @@ Everything is `experimental` until v1.0.0.
 - Symbol prefix `todomari_` (types `Todomari*`, macros `TODOMARI_*`).
 - Ownership/lifetime: all state lives in the caller's model; Todomari allocates
   nothing and keeps no references past a call.
-- Error handling: pure math; no error codes in the sketch. Rejecting NaN/inf
-  targets is a policy question (see [security.md](security.md) and Open items).
+- Error handling: pure math; invalid input is **rejected**, never sanitized
+  (see [Decisions](#decisions-made-in-m0) for the exact conventions).
 - Thread safety: no internal state, so functions are safe on distinct state
   objects; a single state object must not be mutated concurrently. Todomari
   never sleeps or starts threads.
@@ -74,15 +76,96 @@ repo root for per-release changes.
 
 ---
 
+## Decisions (made in M0)
+
+**Step API naming.** `overview.md` mentions `todomari_step(state, dt)`; the API
+sketch uses `todomari_spring_step`. Decision: **`todomari_spring_step`** (the
+sketch), because `todomari_step` is ambiguous once ease curves exist (M2).
+`overview.md` is informal prose and is not renamed.
+
+**Model.** Damped spring with unit mass:
+`value'' = stiffness * (target - value) - damping * value'`. `stiffness` and
+`damping` are the sketch's fields; `damping` is the damping coefficient (not a
+ratio). Critical damping is `damping = 2 * sqrt(stiffness)`.
+
+**Integration and float policy.**
+- State is `float` (as in the sketch). Internally the step runs in `double` and
+  uses the **closed-form solution** (critically, under- and over-damped
+  branches), not a numerical integrator. So the result is exact for any dt:
+  one 0.5 s step equals 500 steps of 1 ms (to float rounding), and there is no
+  stability limit on dt or stiffness (no explicit-Euler blow-up, no substeps).
+- No fast-math, no hidden global state, no allocation. The library is built with
+  `-ffp-contract=off` on GCC/Clang (no fused multiply-add differences);
+  MSVC uses its default `/fp:precise`.
+- The step uses `exp`, `sin`, `cos`, `sqrt` from the C library (`libm` is linked
+  only where the platform needs it; checked by CMake).
+- **Determinism:** the same spring state + the same sequence of dt values gives
+  **bit-identical** results across runs, process restarts and copies of the state
+  on the same binary/platform. **Not promised:** bit-identical results across
+  different platforms, libm implementations or compilers (transcendentals can
+  differ in the last bit); results agree to float precision. Tests therefore
+  compare cross-platform quantities with tolerances, never against golden bits.
+- A result that does not fit a `float` (overflow) counts as invalid input.
+
+**Invalid input: reject, never sanitize.** Rejected means: the spring is left
+**bit-for-bit untouched**, and the call reports what a loop needs to stop:
+- `todomari_spring_step` returns `{ value = s->value (0 if s is NULL), settled = 1 }`.
+  `settled = 1` on rejection is deliberate: a rejected spring cannot advance, so a
+  tick loop must not keep requesting ticks forever. Callers that need to tell a
+  rejection from a real settle use `todomari_spring_is_valid` and check dt themselves.
+- Rejected for step: NULL spring; invalid spring (any field NaN/inf, `stiffness <= 0`,
+  `damping <= 0`); `dt` NaN, +/-inf or negative; a result that would overflow `float`.
+  `dt == 0` (and `-0.0`) is **accepted** and only re-evaluates the settled state;
+  very large finite dt (up to `FLT_MAX`) and denormal dt are accepted.
+- `damping == 0` (undamped, never settles) is invalid because the library exists to
+  come to rest.
+- `todomari_spring_set_target` returns `TODOMARI_OK` (0) or `TODOMARI_ERR_INVALID`
+  (-1) for a NULL spring or a NaN/inf target (this also covers the untrusted-config
+  case in [security.md](security.md)).
+- Callers that get a wall-clock dt from a clock should clamp it to `>= 0` (a
+  negative dt is rejected, which makes that frame report `settled`).
+
+**Settle thresholds and snap.** After every accepted step (including `dt == 0`),
+if `|value - target| <= TODOMARI_SETTLE_POSITION_EPSILON` **and**
+`|velocity| <= TODOMARI_SETTLE_VELOCITY_EPSILON` (both `0.001f`), the spring
+**snaps exactly**: `value = target`, `velocity = 0`, `settled = 1`. A spring
+already at rest on its target (`value == target`, `velocity == 0`) is an exact
+no-op that reports settled, so repeated steps never drift. The epsilons are
+absolute (same units as `value`) and compile-time constants in `todomari.h`;
+there is no stored `settled` field in the spring, the flag is derived from the
+state. Consequence: for `|value|` above about 1e4 the float resolution
+(ulp > 0.001) is coarser than the epsilon, so such springs settle by landing
+exactly on the target; scale large values (e.g. animate 0..1 and multiply).
+
+**Retargeting.** `todomari_spring_set_target` changes only `target`; `value` and
+`velocity` are preserved (momentum carries over, no jump). A settled spring
+retargeted to a different value moves again on the next step; retargeting to the
+same value, or to a value within the position epsilon, stays/becomes settled on
+the next step.
+
+**Return conventions.** Only two return-code macros exist: `TODOMARI_OK` (0) and
+`TODOMARI_ERR_INVALID` (-1). Predicates and flags use 0/1 `int`.
+
+**API deviations from the sketch.**
+- `todomari_spring_set_target` returns `int` instead of `void` (source
+  compatible for callers that ignore it); needed to report a rejected target.
+- Added `int todomari_spring_is_valid(const TodomariSpring *)`.
+- Added macros `TODOMARI_OK`, `TODOMARI_ERR_INVALID`,
+  `TODOMARI_SETTLE_POSITION_EPSILON`, `TODOMARI_SETTLE_VELOCITY_EPSILON`.
+- `TodomariSpring` and `TodomariStep` are exactly as in the sketch.
+
+---
+
 ## Open items
 
 - Header location and name for the optional Chakai glue (not in the suggested layout).
-- Step API naming: `overview.md` mentions `todomari_step(state, dt)` while the
-  API sketch uses `todomari_spring_step`; the sketch is used here.
 - Signature of `todomari_finish(state)` and the ease-curve functions (not in the sketch).
-- Whether `todomari_spring_step` rejects/sanitizes NaN/inf inputs or leaves it to callers.
-- Float policy and determinism across platforms (documented precision, rounding rules).
+- Whether the epsilons should become per-spring or user-configurable (they are
+  fixed absolute constants in M0).
+- Whether a future `todomari_spring_step` variant should report rejection
+  explicitly (e.g. a status field) instead of `settled = 1`.
 - Whether the M1 progress-bar demo "using Ishidatami + Todomari" lives in this
   repo (it would need Ishidatami as an `examples-only` dependency, not decided)
-  or in an app; the `settling_progress` example in the layout is assumed not to need it.
+  or in an app. M0 ships `examples/settling_progress.c` as a dependency-free
+  stdout demo (no Ishidatami, no Chakai); the Ishidatami demo remains open for M1.
 - Whether the optional spinner (M3) is in scope for this repo.
