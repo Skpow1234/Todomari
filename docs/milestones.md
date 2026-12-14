@@ -86,3 +86,5 @@ widget first and would live in Ishidatami or in an app, not in this repo.
 Guidance, not a requirement: the core milestones (M0, M2, M3) can start any
 time since they need no upstream. The Chakai glue (M1) is only worth building
 once Chakai has a tick command (Chakai >= v0.2.0).
+
+Features beyond M3: see [roadmap.md](roadmap.md).

@@ -3,9 +3,8 @@
 **止まり** — *stopping / coming to rest*  
 Motion and spring/settle helpers for the Chakai Stack. C17 static library.
 
-Inspiration (ideas only, not an API clone): **Harmonica** — springs and
-animation timing. **Todomari** is about values that move and then **rest**,
-not a scene graph or game engine.
+**Todomari** is about values that move and then **rest**: springs and
+animation timing, not a scene graph or game engine.
 
 ---
 
@@ -40,7 +39,7 @@ the optional Chakai glue is described in [relations.md#requires](relations.md#re
 - Threads that paint
 - Full keyframe timelines
 - Physics engine / collisions
-- Cloning Harmonica APIs
+- Copying another toolkit's API surface
 
 ---
 
