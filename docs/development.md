@@ -84,8 +84,8 @@ To use a local Chakai checkout instead of the fetched tag (only relevant with
 `TODOMARI_WITH_CHAKAI=ON`), use CMake's built-in override:
 
 ```powershell
-# native (paths relative to this repo, or absolute)
-cmake -S . -B build-win -G "MinGW Makefiles" -DTODOMARI_WITH_CHAKAI=ON -DFETCHCONTENT_SOURCE_DIR_CHAKAI=../Chakai
+# native (any checkout of Chakai; use an absolute path)
+cmake -S . -B build-win -G "MinGW Makefiles" -DTODOMARI_WITH_CHAKAI=ON -DFETCHCONTENT_SOURCE_DIR_CHAKAI=C:/path/to/your/Chakai
 
 # inside Podman (Foundation mounted at /work, see Podman section)
 cmake -S . -B build-linux -G Ninja -DTODOMARI_WITH_CHAKAI=ON -DFETCHCONTENT_SOURCE_DIR_CHAKAI=/work/Chakai
@@ -105,7 +105,7 @@ Keep personal overrides in `CMakeUserPresets.json` (gitignored):
       "binaryDir": "${sourceDir}/build-win",
       "cacheVariables": {
         "TODOMARI_WITH_CHAKAI": "ON",
-        "FETCHCONTENT_SOURCE_DIR_CHAKAI": "../Chakai"
+        "FETCHCONTENT_SOURCE_DIR_CHAKAI": "C:/path/to/your/Chakai"
       }
     }
   ]
